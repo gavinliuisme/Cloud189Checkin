@@ -1,0 +1,40 @@
+name: 检查上游更新 Cloud189Checkin
+
+on:
+  workflow_dispatch:
+  # 如需 GitHub 原生定时（UTC，北京时间 = UTC + 8），取消下面注释：
+  # schedule:
+  #   - cron: "40 18 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  check-and-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查上游更新并直接同步（合并推送，不走 PR）
+        env:
+          UPSTREAM_REPO: wes-lin/Cloud189Checkin
+          UPSTREAM_BRANCH: main
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone --single-branch --branch "$UPSTREAM_BRANCH" "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" repo
+          cd repo
+          git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
+          git fetch upstream "$UPSTREAM_BRANCH"
+          BEHIND=$(git rev-list --count HEAD..upstream/$UPSTREAM_BRANCH)
+          echo "上游领先提交数: $BEHIND"
+          if [ "$BEHIND" -eq 0 ]; then
+            echo "✅ 上游无更新，无需同步" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git merge --no-edit "upstream/$UPSTREAM_BRANCH" || {
+            git merge --abort
+            echo "::error::合并冲突，请手动处理（只合并不重置）"
+            exit 1
+          }
+          git push origin "$UPSTREAM_BRANCH"
+          echo "✅ 已同步上游 $BEHIND 个提交" >> "$GITHUB_STEP_SUMMARY"
